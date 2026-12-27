@@ -1,70 +1,62 @@
-import serial
-import time
+"""Capture framed JPEGs from a serial device."""
 from datetime import datetime
+from pathlib import Path
+import argparse
+import serial
 
-def capture_image(serial_port, baudrate):
+
+def read_frame(port):
+    if not port.read_until(b"STARTIMG").endswith(b"STARTIMG"):
+        return None
+    header = port.read(4)
+    if len(header) != 4:
+        raise ValueError("Incomplete image length")
+    length = int.from_bytes(header, "little")
+    if not 0 < length <= 16 * 1024 * 1024:
+        raise ValueError("Invalid image length")
+    payload = port.read(length)
+    if len(payload) != length or port.read(6) != b"ENDIMG":
+        raise ValueError("Incomplete image or missing trailer")
+    return payload
+
+
+def capture_image(serial_port, baudrate, preview=False):
+    folder = Path("Dataset")
+    folder.mkdir(exist_ok=True)
+    if preview:
+        import cv2
+        import numpy as np
     try:
-        # Abre la conexión serial
-        ser = serial.Serial(serial_port, baudrate, timeout=10)
-        time.sleep(2)  # Espera para establecer la conexión
-        print(f"Conexión serial abierta en {serial_port} con baudrate {baudrate}")
-
-        while True:
-            # Leer datos hasta encontrar el marcador de inicio
-            buffer = b""
+        with serial.Serial(serial_port, baudrate, timeout=10) as port:
             while True:
-                if ser.in_waiting:
-                    buffer += ser.read(ser.in_waiting)
-                    start_index = buffer.find(b'STARTIMG')
-                    if start_index != -1:
-                        buffer = buffer[start_index:]
-                        print("Marcador de inicio encontrado")
+                payload = read_frame(port)
+                if payload is None:
+                    continue
+                if preview:
+                    image = cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_COLOR)
+                    if image is None:
+                        continue
+                    cv2.imshow("Real-time Image", image)
+                    if cv2.waitKey(1) & 0xff == ord("q"):
                         break
-                    elif len(buffer) > 100:
-                        buffer = buffer[-10:]  # Mantén los últimos 10 bytes
-
-            # Espera a recibir la longitud de la imagen
-            length_bytes = ser.read(4)
-            if len(length_bytes) != 4:
-                raise Exception("Failed to read the length of the image")
-            length = int.from_bytes(length_bytes, 'little')
-            print(f"Longitud de la imagen recibida: {length}")
-
-            # Verificar la longitud recibida
-            if length <= 0:
-                raise Exception("Invalid image length received")
-
-            # Lee los datos de la imagen
-            image_data = ser.read(length)
-            if len(image_data) != length:
-                raise Exception("Image data is incomplete")
-            print(f"Datos de imagen recibidos: {len(image_data)} bytes")
-
-            # Espera el identificador de fin
-            end_marker = ser.read(6)
-            if end_marker != b'ENDIMG':
-                raise Exception("End marker not found")
-            print("Marcador de fin encontrado")
-
-            # Genera el nombre del archivo con timestamp
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            output_file = f'captured_image_{timestamp}.jpg'
-
-            # Guarda los datos en un archivo JPG
-            with open(output_file, 'wb') as file:
-                file.write(image_data)
-
-            print(f"Imagen guardada en {output_file}")
-
-    except Exception as e:
-        print(f"Error: {e}")
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                path = folder / f"captured_image_{stamp}.jpg"
+                path.write_bytes(payload)
+                print(path)
+    except KeyboardInterrupt:
+        pass
     finally:
-        # Cierra la conexión serial
-        ser.close()
-        print("Conexión serial cerrada")
+        if preview:
+            cv2.destroyAllWindows()
+
+
+def main(preview=False):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", required=True)
+    parser.add_argument("--baud", type=int, default=115200)
+    args = parser.parse_args()
+    capture_image(args.port, args.baud, preview)
+
 
 if __name__ == "__main__":
-    serial_port = 'COM10'  # Cambia esto al puerto correcto
-    baudrate = 115200
-
-    capture_image(serial_port, baudrate)
+    main()
