@@ -1,56 +1,31 @@
-# Proyecto de Detección y Captura de Imágenes
+# Water meter OCR
 
-Este repositorio contiene dos scripts principales que se utilizan para capturar imágenes a través de una conexión serial y procesarlas para detectar números utilizando OCR.
+Capture JPEG frames over serial or process an existing folder of meter photos with OpenCV and Tesseract. The default crop targets a three-digit display. Adjust it for your own camera.
 
-## Estructura del Proyecto
+## Lectura sin dispositivo
 
-- `image_processing.py`: Script para procesar imágenes y detectar números utilizando OCR.
-- `image_capture.py`: Script para capturar imágenes desde un dispositivo serial y guardarlas con un timestamp.
+Instala Tesseract OCR por separado y verifica que `tesseract --version` funcione. Desde la raíz del proyecto:
 
-## Requisitos
-
-Para ejecutar los scripts, necesitas tener instaladas las siguientes dependencias:
-
-- `opencv-python`
-- `pytesseract`
-- `matplotlib`
-- `pyserial`
-
-Puedes instalar todas las dependencias utilizando el archivo `requirements.txt`.
-
-## Uso
-
-### Procesamiento de Imágenes
-
-1. Asegúrate de que las imágenes que deseas procesar se encuentren en el directorio `Dataset`.
-2. Ejecuta el script `image_processing.py` para procesar las imágenes y extraer los números.
-3. Los resultados se mostrarán en una gráfica y se imprimirán en la consola.
-
-### Captura de Imágenes
-
-1. Conecta tu dispositivo serial al puerto correcto.
-2. Cambia el valor de `serial_port` en el script `image_capture.py` al puerto correcto (por ejemplo, 'COM10').
-3. Ejecuta el script `image_capture.py` para capturar imágenes y guardarlas con un timestamp.
-
-## Ejemplos de Ejecución
-
-### Procesamiento de Imágenes
 ```bash
-python imapge_processing.py
-
+python -m venv .venv
+source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python image_processing.py --input Dataset --roi 185 70 50 25 --no-plot
 ```
 
-## Notas
-Asegúrate de ajustar las coordenadas de la ROI en el script image_processing.py según sea necesario para tu caso específico.
-Verifica que el puerto serial y la tasa de baudios sean correctos para tu dispositivo antes de ejecutar image_capture.py.
+Coloca fotos JPG o PNG en `Dataset` o indica otra carpeta. Los cuatro valores son x, y, ancho y alto en píxeles desde la esquina superior izquierda. Omite `--no-plot` para mostrar la gráfica.
 
-## Contribuciones
-Las contribuciones son bienvenidas. Por favor, abre un issue o envía un pull request para cualquier mejora o corrección.
+El script ordena por nombre y aplica un filtro basado en lecturas consecutivas. Usa nombres con fecha y hora, compara los valores con una lectura manual y revisa los reinicios del contador. El filtro puede descartar lecturas válidas.
 
-### requirements.txt
+## Serial capture
 
-```text
-opencv-python
-pytesseract
-matplotlib
-pyserial
+```bash
+python capture.py --port COM10 --baud 115200
+# Alternatively, preview frames and press q to quit
+python RealTime.py --port COM10
+```
+
+Replace COM10 with your device path. Both modes save timestamped files to `Dataset/`. Each frame consists of ASCII `STARTIMG`, a four-byte little-endian payload size, the JPEG bytes (up to 16 MiB) and ASCII `ENDIMG`. Stop capture with Ctrl+C.
+
+The separate [Flask upload interface](app.py) uses `static/uploads/`. Review images for identifying details before sharing. The offline OCR script does not require the web server.
