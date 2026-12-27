@@ -1,19 +1,27 @@
 import cv2
 import pytesseract
 import os
+import argparse
 import matplotlib.pyplot as plt
 
 # Configuración de Tesseract para enfocarse en la detección de números
 custom_config_digits = r'--oem 3 --psm 6 outputbase digits'
 
 # Directorio de las imágenes
-image_directory = 'Dataset'
+parser = argparse.ArgumentParser()
+parser.add_argument("--input", default="Dataset")
+parser.add_argument("--roi", type=int, nargs=4, default=[185, 70, 50, 25])
+parser.add_argument("--no-plot", action="store_true")
+args = parser.parse_args()
+image_directory = args.input
+if not os.path.isdir(image_directory):
+    parser.error("Provide an image folder with --input")
 
 # Obtener todas las rutas de las imágenes en el directorio
-image_paths = [os.path.join(image_directory, f) for f in os.listdir(image_directory) if f.endswith(('.jpg', '.png'))]
+image_paths = [os.path.join(image_directory, f) for f in os.listdir(image_directory) if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
 
 # Coordenadas de la ROI que incluye los tres dígitos
-roi_coords_full = (185, 70, 50, 25)  # Ajustar según sea necesario para incluir los tres dígitos
+roi_coords_full = tuple(args.roi)  # Ajustar según sea necesario para incluir los tres dígitos
 
 # Función para ajustar el brillo y el contraste
 def adjust_brightness_contrast(image, brightness=0, contrast=0):
@@ -46,6 +54,10 @@ for image_path in sorted(image_paths):
     
     # Extraer la ROI completa
     x, y, w, h = roi_coords_full
+    if (new_image is None or min(x, y) < 0 or min(w, h) < 1
+            or y+h > new_image.shape[0] or x+w > new_image.shape[1]):
+        print("Skipped unreadable image or invalid ROI:", image_path)
+        continue
     roi_full = new_image[y:y+h, x:x+w]
     
     # Ajustar brillo y contraste en la ROI
@@ -65,7 +77,7 @@ for image_path in sorted(image_paths):
 results = sorted(results, key=lambda x: x[0])
 
 # Filtrar los resultados que no cumplen con las condiciones
-filtered_results = []
+filtered_results = results.copy() if len(results) == 1 else []
 for i in range(len(results) - 1):
     if results[i][1] <= results[i + 1][1]:
         filtered_results.append(results[i])
@@ -75,6 +87,8 @@ if len(results) > 1 and results[-2][1] <= results[-1][1]:
     filtered_results.append(results[-1])
 
 # Separar los nombres de archivos y los valores para graficar
+if not filtered_results:
+    raise SystemExit("No usable readings. Check the image folder and ROI.")
 timestamps, values = zip(*filtered_results)
 
 # Graficar los resultados
@@ -86,7 +100,8 @@ plt.ylabel('Valor')
 plt.title('Resultados OCR de Imágenes en Dataset')
 plt.grid(True)
 plt.tight_layout()
-plt.show()
+if not args.no_plot:
+    plt.show()
 
 # Imprimir los resultados
 for filename, digits in filtered_results:
